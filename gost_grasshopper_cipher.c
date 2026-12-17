@@ -22,6 +22,47 @@
 #include "e_gost_err.h"
 #include "gost_cipher_details.h"
 
+/*
+ * The modes XOR the caller's buffers as the modes of OpenSSL do
+ * (crypto/modes): by words where the CPU has unaligned word access, by
+ * words where it has not but the buffers are aligned, and by bytes
+ * otherwise. With GNU C the word type may alias and, where unaligned access
+ * is used, has alignment 1, so the compiler knows about both.
+ */
+#if defined(__i386) || defined(__i386__) || defined(__x86_64) || defined(__x86_64__) \
+    || defined(_M_IX86) || defined(_M_AMD64) || defined(_M_X64) || defined(__aarch64__) \
+    || defined(__s390__) || defined(__s390x__) || defined(__e2k__)
+# define GOST_STRICT_ALIGNMENT 0
+#else
+# define GOST_STRICT_ALIGNMENT 1
+#endif
+
+#if defined(__GNUC__) && GOST_STRICT_ALIGNMENT
+typedef size_t gost_word_t __attribute__((__may_alias__));
+#elif defined(__GNUC__)
+typedef size_t gost_word_t __attribute__((__may_alias__, __aligned__(1)));
+#else
+typedef size_t gost_word_t;
+#endif
+
+/* out = a ^ b for one block; out may be a or b */
+static GRASSHOPPER_INLINE void gost_grasshopper_xor_block(unsigned char *out,
+                                                          const unsigned char *a,
+                                                          const unsigned char *b)
+{
+    size_t n;
+
+    if (GOST_STRICT_ALIGNMENT
+        && ((size_t)out | (size_t)a | (size_t)b) % sizeof(size_t) != 0) {
+        for (n = 0; n < GRASSHOPPER_BLOCK_SIZE; n++)
+            out[n] = a[n] ^ b[n];
+        return;
+    }
+    for (n = 0; n < GRASSHOPPER_BLOCK_SIZE; n += sizeof(size_t))
+        *(gost_word_t *)(out + n) =
+            *(const gost_word_t *)(a + n) ^ *(const gost_word_t *)(b + n);
+}
+
 enum GRASSHOPPER_CIPHER_TYPE {
     GRASSHOPPER_CIPHER_ECB = 0,
     GRASSHOPPER_CIPHER_CBC,
@@ -524,36 +565,38 @@ static int gost_grasshopper_cipher_do_cbc(GOST_cipher_ctx *ctx, unsigned char *o
     unsigned char *current_out = out;
     size_t blocks = inl / GRASSHOPPER_BLOCK_SIZE;
     size_t i;
-    grasshopper_w128_t *currentBlock;
+    grasshopper_w128_t chain, x, y;
     const GRASSHOPPER_HW *hw = grasshopper_hw();
 
-    currentBlock = (grasshopper_w128_t *) iv;
-
     if (hw != NULL && !encrypting && blocks >= hw->min_blocks) {
-        hw->cbc_decrypt_blocks(&c->decrypt_round_keys, currentBlock, in, out, blocks);
+        hw->cbc_decrypt_blocks(&c->decrypt_round_keys, (grasshopper_w128_t *) iv,
+                               in, out, blocks);
         return 1;
     }
 
+    /*
+     * in, out and iv may be unaligned: each block is copied in and out once
+     * and the XORs work on aligned locals. in and out may be the same buffer.
+     */
+    memcpy(&chain, iv, sizeof(chain));
     for (i = 0; i < blocks;
          i++, current_in += GRASSHOPPER_BLOCK_SIZE, current_out +=
          GRASSHOPPER_BLOCK_SIZE) {
-        grasshopper_w128_t *currentInputBlock = (grasshopper_w128_t *) current_in;
-        grasshopper_w128_t *currentOutputBlock = (grasshopper_w128_t *) current_out;
+        memcpy(&x, current_in, sizeof(x));
         if (encrypting) {
-            grasshopper_append128(currentBlock, currentInputBlock);
-            grasshopper_encrypt_block(&c->encrypt_round_keys, currentBlock,
-                                      currentOutputBlock);
-            grasshopper_copy128(currentBlock, currentOutputBlock);
+            grasshopper_append128_aligned(&x, &chain);
+            grasshopper_encrypt_block(&c->encrypt_round_keys, &x, &chain);
+            memcpy(current_out, &chain, sizeof(chain));
         } else {
-            grasshopper_w128_t tmp;
-
-            grasshopper_copy128(&tmp, currentInputBlock);
-            grasshopper_decrypt_block(&c->decrypt_round_keys,
-                                      currentInputBlock, currentOutputBlock);
-            grasshopper_append128(currentOutputBlock, currentBlock);
-            grasshopper_copy128(currentBlock, &tmp);
+            grasshopper_decrypt_block(&c->decrypt_round_keys, &x, &y);
+            grasshopper_append128_aligned(&y, &chain);
+            memcpy(current_out, &y, sizeof(y));
+            chain = x;
         }
     }
+    memcpy(iv, &chain, sizeof(chain));
+    OPENSSL_cleanse(&x, sizeof(x));
+    OPENSSL_cleanse(&y, sizeof(y));
 
     return 1;
 }
@@ -587,15 +630,12 @@ static int gost_grasshopper_cipher_do_ctr(GOST_cipher_ctx *ctx, unsigned char *o
     unsigned char *iv = GOST_cipher_ctx_iv_noconst(ctx);
     const unsigned char *current_in = in;
     unsigned char *current_out = out;
-    grasshopper_w128_t *currentInputBlock;
-    grasshopper_w128_t *currentOutputBlock;
     unsigned int n = GOST_cipher_ctx_num(ctx);
     size_t lasted = inl;
     size_t i;
     size_t blocks;
     const GRASSHOPPER_HW *hw = grasshopper_hw();
     grasshopper_w128_t *iv_buffer;
-    grasshopper_w128_t tmp;
 
     while (n && lasted) {
         *(current_out++) = *(current_in++) ^ c->partial_buffer.b[n];
@@ -615,14 +655,11 @@ static int gost_grasshopper_cipher_do_ctr(GOST_cipher_ctx *ctx, unsigned char *o
         blocks = 0;
     }
 
-    // full parts
+    /* full parts */
     for (i = 0; i < blocks; i++) {
-        currentInputBlock = (grasshopper_w128_t *) current_in;
-        currentOutputBlock = (grasshopper_w128_t *) current_out;
         grasshopper_encrypt_block(&c->c.encrypt_round_keys, iv_buffer,
                                   &c->partial_buffer);
-        grasshopper_plus128(&tmp, &c->partial_buffer, currentInputBlock);
-        grasshopper_copy128(currentOutputBlock, &tmp);
+        gost_grasshopper_xor_block(current_out, current_in, c->partial_buffer.b);
         ctr128_inc(iv);
         current_in += GRASSHOPPER_BLOCK_SIZE;
         current_out += GRASSHOPPER_BLOCK_SIZE;
@@ -663,7 +700,6 @@ static int gost_grasshopper_cipher_do_ctracpkm(GOST_cipher_ctx *ctx,
     unsigned char *iv = GOST_cipher_ctx_iv_noconst(ctx);
     unsigned int num = GOST_cipher_ctx_num(ctx);
     size_t blocks, i, lasted = inl;
-    grasshopper_w128_t tmp;
     const GRASSHOPPER_HW *hw = grasshopper_hw();
 
     while ((num & GRASSHOPPER_BLOCK_MASK) && lasted) {
@@ -702,9 +738,7 @@ static int gost_grasshopper_cipher_do_ctracpkm(GOST_cipher_ctx *ctx,
         grasshopper_encrypt_block(&c->c.encrypt_round_keys,
                                   (grasshopper_w128_t *) iv,
                                   (grasshopper_w128_t *) & c->partial_buffer);
-        grasshopper_plus128(&tmp, &c->partial_buffer,
-                            (grasshopper_w128_t *) in);
-        grasshopper_copy128((grasshopper_w128_t *) out, &tmp);
+        gost_grasshopper_xor_block(out, in, c->partial_buffer.b);
         ctr128_inc(iv);
         in += GRASSHOPPER_BLOCK_SIZE;
         out += GRASSHOPPER_BLOCK_SIZE;
@@ -879,9 +913,7 @@ static int gost_grasshopper_cipher_do_ofb(GOST_cipher_ctx *ctx, unsigned char *o
         /*
          * output this block
          */
-        for (j = 0; j < GRASSHOPPER_BLOCK_SIZE; j++) {
-            out_ptr[j] = buf[j] ^ in_ptr[j];
-        }
+        gost_grasshopper_xor_block(out_ptr, in_ptr, buf);
     }
 
     /* Process rest of buffer */
@@ -1000,9 +1032,7 @@ static int gost_grasshopper_cipher_do_cfb(GOST_cipher_ctx *ctx, unsigned char *o
         if (!encrypting) {
             memcpy(iv, in_ptr, GRASSHOPPER_BLOCK_SIZE);
         }
-        for (j = 0; j < GRASSHOPPER_BLOCK_SIZE; j++) {
-            out_ptr[j] = buf[j] ^ in_ptr[j];
-        }
+        gost_grasshopper_xor_block(out_ptr, in_ptr, buf);
         /* Encrypt */
         /* Next iv is next block of cipher text */
         if (encrypting) {
