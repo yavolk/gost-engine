@@ -137,8 +137,8 @@ void grasshopper_set_decrypt_key(grasshopper_round_keys_t* subkeys, const grassh
     grasshopper_zero128(&buffer);
 }
 
-void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, grasshopper_w128_t* source,
-                               grasshopper_w128_t* target, grasshopper_w128_t* buffer) {
+void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, const void* source,
+                               void* target, grasshopper_w128_t* buffer) {
     int i;
     const GRASSHOPPER_HW* hw = grasshopper_hw();
 
@@ -158,8 +158,8 @@ void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, grasshopper_w1
     grasshopper_append128(target, &subkeys->k[9]);
 }
 
-void grasshopper_decrypt_block(grasshopper_round_keys_t* subkeys, grasshopper_w128_t* source,
-                               grasshopper_w128_t* target, grasshopper_w128_t* buffer) {
+void grasshopper_decrypt_block(grasshopper_round_keys_t* subkeys, const void* source,
+                               void* target, grasshopper_w128_t* buffer) {
     int i;
     const GRASSHOPPER_HW* hw = grasshopper_hw();
 

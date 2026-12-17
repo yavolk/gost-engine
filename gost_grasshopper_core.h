@@ -17,8 +17,9 @@ extern void grasshopper_set_encrypt_key(grasshopper_round_keys_t* subkeys, const
 extern void grasshopper_set_decrypt_key(grasshopper_round_keys_t* subkeys, const grasshopper_key_t* key);
 
 // single-block ecp ops
-extern void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, grasshopper_w128_t* source, grasshopper_w128_t* target, grasshopper_w128_t* buffer);
-extern void grasshopper_decrypt_block(grasshopper_round_keys_t* subkeys, grasshopper_w128_t* source, grasshopper_w128_t* target, grasshopper_w128_t* buffer);
+/* source and target may have any alignment */
+extern void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, const void* source, void* target, grasshopper_w128_t* buffer);
+extern void grasshopper_decrypt_block(grasshopper_round_keys_t* subkeys, const void* source, void* target, grasshopper_w128_t* buffer);
 
 #if defined(__cplusplus)
 }

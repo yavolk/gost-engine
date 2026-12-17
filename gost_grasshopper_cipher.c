@@ -173,10 +173,8 @@ static void acpkm_next(gost_grasshopper_cipher_ctx * c)
     for (n = 0; n < J; n++) {
         const unsigned char *D_n = &ACPKM_D_2018[n * GRASSHOPPER_BLOCK_SIZE];
 
-        grasshopper_encrypt_block(&c->encrypt_round_keys,
-                                  (grasshopper_w128_t *) D_n,
-                                  (grasshopper_w128_t *) & newkey[n *
-                                                                  GRASSHOPPER_BLOCK_SIZE],
+        grasshopper_encrypt_block(&c->encrypt_round_keys, D_n,
+                                  &newkey[n * GRASSHOPPER_BLOCK_SIZE],
                                   &c->buffer);
     }
     gost_grasshopper_cipher_key(c, newkey);
@@ -421,10 +419,7 @@ static void gost_grasshopper_encrypt_wrap(const unsigned char *in,
 {
     gost_grasshopper_cipher_ctx *c = (gost_grasshopper_cipher_ctx *)key;
 
-    grasshopper_encrypt_block(&c->encrypt_round_keys,
-                              (grasshopper_w128_t *) in,
-                              (grasshopper_w128_t *) out,
-                              &c->buffer);
+    grasshopper_encrypt_block(&c->encrypt_round_keys, in, out, &c->buffer);
 }
 
 
@@ -440,8 +435,7 @@ static void gost_grasshopper_encrypt_blocks_wrap(const unsigned char *in, unsign
         return;
     }
     for (; blocks; blocks--, in += GRASSHOPPER_BLOCK_SIZE, out += GRASSHOPPER_BLOCK_SIZE) {
-        grasshopper_encrypt_block(&c->encrypt_round_keys, (grasshopper_w128_t *) in,
-                                  (grasshopper_w128_t *) out, &c->buffer);
+        grasshopper_encrypt_block(&c->encrypt_round_keys, in, out, &c->buffer);
     }
 }
 
@@ -513,15 +507,11 @@ static int gost_grasshopper_cipher_do_ecb(GOST_cipher_ctx *ctx, unsigned char *o
          i++, current_in += GRASSHOPPER_BLOCK_SIZE, current_out +=
          GRASSHOPPER_BLOCK_SIZE) {
         if (encrypting) {
-            grasshopper_encrypt_block(&c->encrypt_round_keys,
-                                      (grasshopper_w128_t *) current_in,
-                                      (grasshopper_w128_t *) current_out,
-                                      &c->buffer);
+            grasshopper_encrypt_block(&c->encrypt_round_keys, current_in,
+                                      current_out, &c->buffer);
         } else {
-            grasshopper_decrypt_block(&c->decrypt_round_keys,
-                                      (grasshopper_w128_t *) current_in,
-                                      (grasshopper_w128_t *) current_out,
-                                      &c->buffer);
+            grasshopper_decrypt_block(&c->decrypt_round_keys, current_in,
+                                      current_out, &c->buffer);
         }
     }
 
@@ -847,14 +837,10 @@ static int gost_grasshopper_cipher_do_mgm(GOST_cipher_ctx *ctx, unsigned char *o
  * Fixed 128-bit IV implementation make shift regiser redundant.
  */
 static void gost_grasshopper_cnt_next(gost_grasshopper_cipher_ctx * ctx,
-                                      grasshopper_w128_t * iv,
-                                      grasshopper_w128_t * buf)
+                                      unsigned char *iv, unsigned char *buf)
 {
-    grasshopper_w128_t tmp;
-    memcpy(&tmp, iv, 16);
-    grasshopper_encrypt_block(&ctx->encrypt_round_keys, &tmp,
-                              buf, &ctx->buffer);
-    memcpy(iv, buf, 16);
+    grasshopper_encrypt_block(&ctx->encrypt_round_keys, iv, buf, &ctx->buffer);
+    memcpy(iv, buf, GRASSHOPPER_BLOCK_SIZE);
 }
 
 static int gost_grasshopper_cipher_do_ofb(GOST_cipher_ctx *ctx, unsigned char *out,
@@ -892,8 +878,7 @@ static int gost_grasshopper_cipher_do_ofb(GOST_cipher_ctx *ctx, unsigned char *o
          * block cipher current iv
          */
         /* Encrypt */
-        gost_grasshopper_cnt_next(c, (grasshopper_w128_t *) iv,
-                                  (grasshopper_w128_t *) buf);
+        gost_grasshopper_cnt_next(c, iv, buf);
 
         /*
          * xor next block of input text with it and output it
@@ -908,8 +893,7 @@ static int gost_grasshopper_cipher_do_ofb(GOST_cipher_ctx *ctx, unsigned char *o
 
     /* Process rest of buffer */
     if (i < inl) {
-        gost_grasshopper_cnt_next(c, (grasshopper_w128_t *) iv,
-                                  (grasshopper_w128_t *) buf);
+        gost_grasshopper_cnt_next(c, iv, buf);
         for (j = 0; i < inl; j++, i++) {
             out_ptr[j] = buf[j] ^ in_ptr[j];
         }
@@ -1013,9 +997,7 @@ static int gost_grasshopper_cipher_do_cfb(GOST_cipher_ctx *ctx, unsigned char *o
         /*
          * block cipher current iv
          */
-        grasshopper_encrypt_block(&c->encrypt_round_keys,
-                                  (grasshopper_w128_t *) iv,
-                                  (grasshopper_w128_t *) buf, &c->buffer);
+        grasshopper_encrypt_block(&c->encrypt_round_keys, iv, buf, &c->buffer);
         /*
          * xor next block of input text with it and output it
          */
@@ -1037,9 +1019,7 @@ static int gost_grasshopper_cipher_do_cfb(GOST_cipher_ctx *ctx, unsigned char *o
 
     /* Process rest of buffer */
     if (i < inl) {
-        grasshopper_encrypt_block(&c->encrypt_round_keys,
-                                  (grasshopper_w128_t *) iv,
-                                  (grasshopper_w128_t *) buf, &c->buffer);
+        grasshopper_encrypt_block(&c->encrypt_round_keys, iv, buf, &c->buffer);
         if (!encrypting) {
             memcpy(buf + GRASSHOPPER_BLOCK_SIZE, in_ptr, inl - i);
         }
