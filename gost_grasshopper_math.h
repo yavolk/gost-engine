@@ -107,6 +107,34 @@ static GRASSHOPPER_INLINE void grasshopper_append128multi(grasshopper_w128_t* re
     grasshopper_copy128(x, result);
 }
 
+/*
+ * The round loop of grasshopper_encrypt_block() and grasshopper_decrypt_block():
+ * x, y and result are blocks of this type (locals, round keys, tables), so
+ * aligned, and are accessed as words. With memcpy() of a block of unknown
+ * alignment lcc (e2k) copies bytes, 5 times slower.
+ */
+static GRASSHOPPER_INLINE void grasshopper_append128_aligned(grasshopper_w128_t* x,
+                                                         const grasshopper_w128_t* y) {
+    int i;
+
+    for (i = 0; i < GRASSHOPPER_BIT_PARTS; i++) {
+        GRASSHOPPER_ACCESS_128_VALUE(*x, i) ^= GRASSHOPPER_ACCESS_128_VALUE(*y, i);
+    }
+}
+
+static GRASSHOPPER_INLINE void grasshopper_plus128multi_aligned(grasshopper_w128_t* result,
+                                                            const grasshopper_w128_t* x,
+                                                            const grasshopper_w128_t array[][256]) {
+    int i;
+
+    for (i = 0; i < GRASSHOPPER_BIT_PARTS; i++) {
+        GRASSHOPPER_ACCESS_128_VALUE(*result, i) = 0;
+    }
+    for (i = 0; i < GRASSHOPPER_MAX_BIT_PARTS; i++) {
+        grasshopper_append128_aligned(result, &array[i][x->b[i]]);
+    }
+}
+
 static GRASSHOPPER_INLINE void grasshopper_convert128(grasshopper_w128_t* x, const uint8_t* array) {
     uint8_t* bytes = (uint8_t*)x;
     int i;

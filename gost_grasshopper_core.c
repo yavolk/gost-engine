@@ -7,6 +7,7 @@
 extern "C" {
 #endif
 
+#include <openssl/crypto.h>
 #include "gost_grasshopper_core.h"
 #include "gost_grasshopper_math.h"
 #include "gost_grasshopper_precompiled.h"
@@ -137,10 +138,16 @@ void grasshopper_set_decrypt_key(grasshopper_round_keys_t* subkeys, const grassh
     grasshopper_zero128(&buffer);
 }
 
+/*
+ * source and target may be unaligned (void *, as clang takes the alignment of
+ * a memcpy() argument from its type): the rounds work on aligned copies.
+ * x and t hold key-dependent state, so both are wiped before return.
+ */
 void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, const void* source,
-                               void* target, grasshopper_w128_t* buffer) {
+                               void* target) {
     int i;
     const GRASSHOPPER_HW* hw = grasshopper_hw();
+    grasshopper_w128_t x, t;
 
     // constant time, and faster than the tables
     if (hw != NULL && hw->encrypt_block != NULL) {
@@ -148,20 +155,25 @@ void grasshopper_encrypt_block(grasshopper_round_keys_t* subkeys, const void* so
         return;
     }
 
-    grasshopper_copy128(target, source);
+    memcpy(&x, (const uint8_t*)source, sizeof(x));
 
     for (i = 0; i < 9; i++) {
-        grasshopper_append128(target, &subkeys->k[i]);
-        grasshopper_append128multi(buffer, target, grasshopper_pil_enc128);
+        grasshopper_append128_aligned(&x, &subkeys->k[i]);
+        grasshopper_plus128multi_aligned(&t, &x, grasshopper_pil_enc128);
+        x = t;
     }
 
-    grasshopper_append128(target, &subkeys->k[9]);
+    grasshopper_append128_aligned(&x, &subkeys->k[9]);
+    memcpy((uint8_t*)target, &x, sizeof(x));
+    OPENSSL_cleanse(&x, sizeof(x));
+    OPENSSL_cleanse(&t, sizeof(t));
 }
 
 void grasshopper_decrypt_block(grasshopper_round_keys_t* subkeys, const void* source,
-                               void* target, grasshopper_w128_t* buffer) {
+                               void* target) {
     int i;
     const GRASSHOPPER_HW* hw = grasshopper_hw();
+    grasshopper_w128_t x, t;
 
     // constant time, and faster than the tables
     if (hw != NULL && hw->decrypt_block != NULL) {
@@ -169,18 +181,23 @@ void grasshopper_decrypt_block(grasshopper_round_keys_t* subkeys, const void* so
         return;
     }
 
-    grasshopper_copy128(target, source);
+    memcpy(&x, (const uint8_t*)source, sizeof(x));
 
-    grasshopper_append128multi(buffer, target, grasshopper_l_dec128);
+    grasshopper_plus128multi_aligned(&t, &x, grasshopper_l_dec128);
+    x = t;
 
     for (i = 9; i > 1; i--) {
-        grasshopper_append128(target, &subkeys->k[i]);
-        grasshopper_append128multi(buffer, target, grasshopper_pil_dec128);
+        grasshopper_append128_aligned(&x, &subkeys->k[i]);
+        grasshopper_plus128multi_aligned(&t, &x, grasshopper_pil_dec128);
+        x = t;
     }
 
-    grasshopper_append128(target, &subkeys->k[1]);
-    grasshopper_convert128(target, grasshopper_pi_inv);
-    grasshopper_append128(target, &subkeys->k[0]);
+    grasshopper_append128_aligned(&x, &subkeys->k[1]);
+    grasshopper_convert128(&x, grasshopper_pi_inv);
+    grasshopper_append128_aligned(&x, &subkeys->k[0]);
+    memcpy((uint8_t*)target, &x, sizeof(x));
+    OPENSSL_cleanse(&x, sizeof(x));
+    OPENSSL_cleanse(&t, sizeof(t));
 }
 
 #if defined(__cplusplus)

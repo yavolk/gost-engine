@@ -27,7 +27,6 @@ typedef struct {
     grasshopper_key_t key;
     grasshopper_round_keys_t encrypt_round_keys;
     grasshopper_round_keys_t decrypt_round_keys;
-    grasshopper_w128_t buffer;
 } gost_grasshopper_cipher_ctx;
 
 typedef struct {

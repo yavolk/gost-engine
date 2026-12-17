@@ -208,7 +208,7 @@ static void grasshopper_neon_blocks(grasshopper_round_keys_t* subkeys, const uin
                                     size_t blocks, int encrypting) {
     uint8_t buffer[GRASSHOPPER_NEON_PARALLEL_BLOCKS * GRASSHOPPER_BLOCK_SIZE];
     grasshopper_neon_func_t func;
-    grasshopper_w128_t in, out, tmp;
+    grasshopper_w128_t in, out;
     size_t i;
 
 #if defined(GOST_AARCH64_SVE2)
@@ -250,14 +250,13 @@ static void grasshopper_neon_blocks(grasshopper_round_keys_t* subkeys, const uin
     for (i = 0; i < blocks; i++) {
         memcpy(&in, source + i * GRASSHOPPER_BLOCK_SIZE, GRASSHOPPER_BLOCK_SIZE);
         if (encrypting) {
-            grasshopper_encrypt_block(subkeys, &in, &out, &tmp);
+            grasshopper_encrypt_block(subkeys, &in, &out);
         } else {
-            grasshopper_decrypt_block(subkeys, &in, &out, &tmp);
+            grasshopper_decrypt_block(subkeys, &in, &out);
         }
         memcpy(target + i * GRASSHOPPER_BLOCK_SIZE, &out, GRASSHOPPER_BLOCK_SIZE);
     }
     grasshopper_neon_wipe(&out, sizeof(out));
-    grasshopper_neon_wipe(&tmp, sizeof(tmp));
 }
 
 GOST_SIMD_WIPE void grasshopper_encrypt_blocks_neon(grasshopper_round_keys_t* subkeys, const uint8_t* source,

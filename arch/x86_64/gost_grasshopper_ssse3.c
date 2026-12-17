@@ -413,7 +413,7 @@ static void grasshopper_ssse3_blocks(grasshopper_round_keys_t* subkeys, const ui
                                      size_t blocks, bool encrypting) {
     uint8_t buffer[GRASSHOPPER_SSSE3_PARALLEL_BLOCKS * GRASSHOPPER_BLOCK_SIZE];
     grasshopper_ssse3_func_t func = encrypting ? grasshopper_ssse3_encrypt16 : grasshopper_ssse3_decrypt16;
-    grasshopper_w128_t in, out, tmp;
+    grasshopper_w128_t in, out;
     size_t i;
 
     for (; blocks >= GRASSHOPPER_SSSE3_PARALLEL_BLOCKS; blocks -= GRASSHOPPER_SSSE3_PARALLEL_BLOCKS) {
@@ -434,15 +434,14 @@ static void grasshopper_ssse3_blocks(grasshopper_round_keys_t* subkeys, const ui
     for (i = 0; i < blocks; i++) {
         memcpy(&in, source + i * GRASSHOPPER_BLOCK_SIZE, GRASSHOPPER_BLOCK_SIZE);
         if (encrypting) {
-            grasshopper_encrypt_block(subkeys, &in, &out, &tmp);
+            grasshopper_encrypt_block(subkeys, &in, &out);
         } else {
-            grasshopper_decrypt_block(subkeys, &in, &out, &tmp);
+            grasshopper_decrypt_block(subkeys, &in, &out);
         }
         memcpy(target + i * GRASSHOPPER_BLOCK_SIZE, &out, GRASSHOPPER_BLOCK_SIZE);
     }
     grasshopper_ssse3_wipe(&in, sizeof(in));
     grasshopper_ssse3_wipe(&out, sizeof(out));
-    grasshopper_ssse3_wipe(&tmp, sizeof(tmp));
 }
 
 GRASSHOPPER_SSSE3_TARGET GOST_SIMD_WIPE void grasshopper_encrypt_blocks_ssse3(grasshopper_round_keys_t* subkeys, const uint8_t* source,

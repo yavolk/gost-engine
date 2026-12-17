@@ -382,7 +382,7 @@ static void grasshopper_avx2_blocks(grasshopper_round_keys_t* subkeys, const uin
                                     size_t blocks, bool encrypting) {
     uint8_t buffer[GRASSHOPPER_AVX2_PARALLEL_BLOCKS * GRASSHOPPER_BLOCK_SIZE];
     grasshopper_avx2_func_t func = encrypting ? grasshopper_avx2_encrypt32 : grasshopper_avx2_decrypt32;
-    grasshopper_w128_t in, out, tmp;
+    grasshopper_w128_t in, out;
     size_t i, min;
 
 #if defined(GRASSHOPPER_AVX512)
@@ -433,14 +433,13 @@ static void grasshopper_avx2_blocks(grasshopper_round_keys_t* subkeys, const uin
     for (i = 0; i < blocks; i++) {
         memcpy(&in, source + i * GRASSHOPPER_BLOCK_SIZE, GRASSHOPPER_BLOCK_SIZE);
         if (encrypting) {
-            grasshopper_encrypt_block(subkeys, &in, &out, &tmp);
+            grasshopper_encrypt_block(subkeys, &in, &out);
         } else {
-            grasshopper_decrypt_block(subkeys, &in, &out, &tmp);
+            grasshopper_decrypt_block(subkeys, &in, &out);
         }
         memcpy(target + i * GRASSHOPPER_BLOCK_SIZE, &out, GRASSHOPPER_BLOCK_SIZE);
     }
     grasshopper_avx2_wipe(&out, sizeof(out));
-    grasshopper_avx2_wipe(&tmp, sizeof(tmp));
 }
 
 GRASSHOPPER_AVX2_TARGET GOST_SIMD_WIPE void grasshopper_encrypt_blocks_avx2(grasshopper_round_keys_t* subkeys, const uint8_t* source,
