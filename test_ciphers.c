@@ -574,6 +574,50 @@ static int set_key_mesh(EVP_CIPHER_CTX *ctx, const EVP_CIPHER *type, int acpkm)
 }
 
 /*
+ * Buffers at an odd address, out of place and in place, in two updates of
+ * which the first ends in the middle of a block where the mode allows it:
+ * the modes must not depend on the alignment of the caller's buffers.
+ */
+static int test_unaligned(const EVP_CIPHER *type, const char *name, int block_size,
+    int stream, const unsigned char *pt, const unsigned char *key,
+    const unsigned char *exp, const size_t size, const unsigned char *iv,
+    int acpkm)
+{
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    unsigned char *in = alloca(size + 1), *buf = alloca(size + 1);
+    int first = stream ? 7 : block_size;
+    int ret = 0, test, enc, inplace;
+
+    OPENSSL_assert(ctx);
+    OPENSSL_assert(first < (int)size);
+    printf("Unaligned buffers test [%s]\n", name);
+    for (enc = 1; enc >= 0; enc--) {
+        for (inplace = 0; inplace <= 1; inplace++) {
+            const unsigned char *want = enc ? exp : pt;
+            unsigned char *out = inplace ? in + 1 : buf + 1;
+            int len1, len2, len3;
+
+            memcpy(in + 1, enc ? pt : exp, size);
+            T(EVP_CipherInit_ex(ctx, type, NULL, key, iv, enc));
+            T(EVP_CIPHER_CTX_set_padding(ctx, 0));
+            T(set_key_mesh(ctx, type, acpkm));
+            T(EVP_CipherUpdate(ctx, out, &len1, in + 1, first));
+            T(EVP_CipherUpdate(ctx, out + len1, &len2, in + 1 + first,
+                               (int)size - first));
+            T(EVP_CipherFinal_ex(ctx, out + len1 + len2, &len3));
+            test = len1 + len2 + len3 != (int)size || memcmp(out, want, size);
+            printf("%c", test ? 'E' : '+');
+            ret |= test;
+        }
+    }
+    printf("\n");
+    TEST_ASSERT(ret);
+    EVP_CIPHER_CTX_free(ctx);
+
+    return ret;
+}
+
+/*
  * One context for several messages: an init with the key and IV starts a
  * new message, also after one that ended in the middle of a block.
  */
@@ -1134,6 +1178,8 @@ int main(int argc, char **argv)
 	    ret |= test_stream(ciph, t->algname,
 		t->plaintext, t->key, t->expected, t->size,
 		t->iv, t->iv_size, t->acpkm);
+	ret |= test_unaligned(ciph, t->algname, t->block, t->stream,
+	    t->plaintext, t->key, t->expected, t->size, t->iv, t->acpkm);
 	if (EVP_CIPHER_get_mode(ciph) == EVP_CIPH_CTR_MODE)
 	    ret |= test_reuse(ciph, t->algname,
 		t->plaintext, t->key, t->expected, t->size,
