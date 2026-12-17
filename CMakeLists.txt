@@ -143,6 +143,20 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "MSVC")
   add_compile_options(/MP /WX /W4 /wd4100 /wd4267 /wd4206 /wd4706 /wd4244 /wd4115 /wd4996)
 endif()
 
+# MCST lcc on e2k starts the array prefetch unit (APB) for the 9-round loop
+# of each Kuznyechik block, which costs more than the rounds on Elbrus-16C
+# (lcc 1.29). lcc is detected by __LCC__: CMake before 3.23 reports it as GNU.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^e2k")
+  check_c_source_compiles("
+#ifndef __LCC__
+#error not lcc
+#endif
+int main(void) { return 0; }" GOST_C_COMPILER_IS_LCC_E2K)
+  if(GOST_C_COMPILER_IS_LCC_E2K)
+    set_property(SOURCE gost_grasshopper_core.c APPEND PROPERTY COMPILE_OPTIONS -fno-loop-apb)
+  endif()
+endif()
+
 if (ASAN)
   message(STATUS "address sanitizer enabled")
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -g3 -fno-omit-frame-pointer")
